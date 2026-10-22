@@ -1,0 +1,41 @@
+{
+  "name": "@zendou/mcp",
+  "version": "0.1.0",
+  "description": "Serveur MCP Zendou : envoyer des emails et consulter votre compte depuis votre assistant IA.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Souleymane Diallo",
+  "bin": {
+    "zendou-mcp": "dist/index.js"
+  },
+  "main": "dist/server.js",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "tsc --noEmit -p tsconfig.json && node scripts/lint.mjs",
+    "test": "npm run build && tsx --test test/*.test.ts",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "mcp",
+    "zendou",
+    "email"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
