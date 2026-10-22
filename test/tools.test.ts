@@ -1,0 +1,409 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { ZendouClient } from '../src/client.js';
+import { createServer, VERSION } from '../src/server.js';
+
+const KEY = 'zd_live_SECRETSECRETSECRET1234567890';
+
+interface Call {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+function mockFetch(respond: (call: Call) => Response | Promise<Response>) {
+  const calls: Call[] = [];
+  const impl = (async (input: URL | string, init?: RequestInit) => {
+    const call: Call = {
+      url: String(input),
+      method: init?.method ?? 'GET',
+      headers: { ...((init?.headers as Record<string, string>) ?? {}) },
+      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+    };
+    calls.push(call);
+    return respond(call);
+  }) as typeof fetch;
+  return { calls, impl };
+}
+
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', ...headers },
+  });
+
+async function connect(opts: { apiKey?: string | undefined; apiUrl?: string; fetchImpl: typeof fetch }) {
+  const zc = new ZendouClient({
+    apiKey: 'apiKey' in opts ? opts.apiKey : KEY,
+    apiUrl: opts.apiUrl,
+    userAgent: `zendou-mcp/${VERSION}`,
+    fetchImpl: opts.fetchImpl,
+  });
+  const server = createServer(zc);
+  const client = new Client({ name: 'test', version: '1.0.0' });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(a), client.connect(b)]);
+  return client;
+}
+
+async function call(client: Client, name: string, args: Record<string, unknown> = {}) {
+  const res = (await client.callTool({ name, arguments: args })) as {
+    content: { type: string; text: string }[];
+    isError?: boolean;
+  };
+  return { text: res.content.map((c) => c.text).join('\n'), isError: res.isError === true };
+}
+
+test('send_email : URL, méthode, en-têtes et corps exacts', async () => {
+  const f = mockFetch(() => json(202, { id: 'em_abc', status: 'queued' }));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'send_email', {
+    from: 'Zendou <noreply@exemple.com>',
+    to: 'mariama@exemple.com',
+    subject: 'Bonjour',
+    html: '<p>Salut</p>',
+    text: 'Salut',
+    replyTo: 'aide@exemple.com',
+    headers: { 'X-Campagne': 'test' },
+  });
+  assert.equal(r.isError, false);
+  assert.match(r.text, /em_abc/);
+  assert.equal(f.calls.length, 1);
+  const k = f.calls[0]!;
+  assert.equal(k.url, 'https://api.zendou.app/v1/emails');
+  assert.equal(k.method, 'POST');
+  assert.equal(k.headers.Authorization, `Bearer ${KEY}`);
+  assert.equal(k.headers['User-Agent'], `zendou-mcp/${VERSION}`);
+  assert.equal(k.headers['Content-Type'], 'application/json');
+  assert.deepEqual(k.body, {
+    from: 'Zendou <noreply@exemple.com>',
+    to: 'mariama@exemple.com',
+    subject: 'Bonjour',
+    html: '<p>Salut</p>',
+    text: 'Salut',
+    replyTo: 'aide@exemple.com',
+    headers: { 'X-Campagne': 'test' },
+  });
+});
+
+test('send_email : les champs facultatifs absents ne sont pas envoyés', async () => {
+  const f = mockFetch(() => json(202, { id: 'em_1', status: 'queued' }));
+  const c = await connect({ fetchImpl: f.impl });
+  await call(c, 'send_email', { from: 'a@b.com', to: 'c@d.com', subject: 's', text: 't' });
+  assert.deepEqual(f.calls[0]!.body, { from: 'a@b.com', to: 'c@d.com', subject: 's', text: 't' });
+});
+
+test('get_balance', async () => {
+  const f = mockFetch(() => json(200, { balance: 42, totalPurchased: 40, totalGifted: 10, totalConsumed: 8 }));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'get_balance');
+  assert.match(r.text, /Crédits disponibles : 42/);
+  const k = f.calls[0]!;
+  assert.equal(k.url, 'https://api.zendou.app/v1/billing/balance');
+  assert.equal(k.method, 'GET');
+  assert.equal(k.headers.Authorization, `Bearer ${KEY}`);
+  assert.equal(k.headers['User-Agent'], `zendou-mcp/${VERSION}`);
+  assert.equal(k.body, undefined);
+});
+
+test('list_emails : filtres en paramètres de requête', async () => {
+  const f = mockFetch(() =>
+    json(200, {
+      items: [
+        {
+          publicId: 'em_1',
+          fromAddress: 'a@b.com',
+          toAddress: 'c@d.com',
+          subject: 'Salut',
+          status: 'DELIVERED',
+          channel: 'API',
+          queuedAt: '2026-10-01T10:00:00Z',
+          sentAt: null,
+          deliveredAt: null,
+          lastEventAt: '2026-10-01T10:00:05Z',
+        },
+      ],
+      total: 1,
+      page: 2,
+      limit: 5,
+      totalPages: 1,
+    }),
+  );
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'list_emails', {
+    status: 'DELIVERED',
+    channel: 'API',
+    page: 2,
+    limit: 5,
+    from: '2026-10-01',
+    to: '2026-10-31',
+    q: 'salut',
+  });
+  assert.match(r.text, /em_1/);
+  assert.match(r.text, /DELIVERED/);
+  const u = new URL(f.calls[0]!.url);
+  assert.equal(u.origin + u.pathname, 'https://api.zendou.app/v1/emails');
+  assert.equal(f.calls[0]!.method, 'GET');
+  assert.deepEqual(Object.fromEntries(u.searchParams), {
+    status: 'DELIVERED',
+    channel: 'API',
+    page: '2',
+    limit: '5',
+    from: '2026-10-01',
+    to: '2026-10-31',
+    q: 'salut',
+  });
+});
+
+test('list_emails : sans filtre, aucune query ; bornes validées par le schéma', async () => {
+  const f = mockFetch(() => json(200, { items: [], total: 0, page: 1, limit: 20, totalPages: 0 }));
+  const c = await connect({ fetchImpl: f.impl });
+  await call(c, 'list_emails');
+  assert.equal(f.calls[0]!.url, 'https://api.zendou.app/v1/emails');
+  for (const bad of [{ limit: 101 }, { limit: 0 }, { status: 'NOPE' }, { channel: 'FAX' }, { page: 0 }]) {
+    const before = f.calls.length;
+    let failed = false;
+    try {
+      const r = await call(c, 'list_emails', bad);
+      failed = r.isError;
+    } catch {
+      failed = true;
+    }
+    assert.ok(failed, `entrée refusée : ${JSON.stringify(bad)}`);
+    assert.equal(f.calls.length, before, 'aucun appel réseau pour une entrée invalide');
+  }
+});
+
+test('get_email', async () => {
+  const f = mockFetch(() =>
+    json(200, {
+      publicId: 'em_9',
+      fromAddress: 'a@b.com',
+      toAddress: 'c@d.com',
+      subject: 'S',
+      status: 'BOUNCED',
+      channel: 'SMTP',
+      queuedAt: 'q',
+      sentAt: 's',
+      deliveredAt: null,
+      lastEventAt: 'l',
+      errorMessage: 'Boîte pleine',
+      sesMessageId: 'ses-1',
+      smtpCredentialId: 'cred-1',
+    }),
+  );
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'get_email', { publicId: 'em_9' });
+  assert.match(r.text, /Boîte pleine/);
+  assert.match(r.text, /ses-1/);
+  assert.equal(f.calls[0]!.url, 'https://api.zendou.app/v1/emails/em_9');
+  assert.equal(f.calls[0]!.method, 'GET');
+  assert.equal(f.calls[0]!.headers.Authorization, `Bearer ${KEY}`);
+});
+
+test('get_email : identifiant encodé dans le chemin', async () => {
+  const f = mockFetch(() => json(404, { statusCode: 404, error: 'Not Found', message: 'Email introuvable', errors: ['Email introuvable'] }));
+  const c = await connect({ fetchImpl: f.impl });
+  await call(c, 'get_email', { publicId: '../domains' });
+  assert.equal(f.calls[0]!.url, 'https://api.zendou.app/v1/emails/..%2Fdomains');
+});
+
+test('list_domains', async () => {
+  const f = mockFetch(() =>
+    json(200, [{ id: 'd1', name: 'exemple.com', status: 'VERIFIED', verifiedAt: '2026-10-01', createdAt: '2026-09-30' }]),
+  );
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'list_domains');
+  assert.match(r.text, /exemple\.com/);
+  assert.match(r.text, /id d1/);
+  assert.equal(f.calls[0]!.url, 'https://api.zendou.app/v1/domains');
+  assert.equal(f.calls[0]!.method, 'GET');
+});
+
+test('get_domain : enregistrements DNS prêts à copier', async () => {
+  const f = mockFetch(() =>
+    json(200, {
+      id: 'd1',
+      name: 'exemple.com',
+      status: 'PENDING',
+      verifiedAt: null,
+      createdAt: '2026-09-30',
+      mailFromDomain: 'mail.exemple.com',
+      mailFromStatus: 'PENDING',
+      dkimRecords: [{ type: 'CNAME', name: 'abc._domainkey.exemple.com', value: 'abc.dkim.amazonses.com' }],
+      recommendedRecords: [
+        { type: 'TXT', name: '_dmarc.exemple.com', value: 'v=DMARC1; p=none', purpose: 'DMARC', note: 'Recommandé' },
+        { type: 'MX', name: 'mail.exemple.com', value: 'feedback-smtp.amazonses.com', priority: 10, purpose: 'MAIL FROM' },
+      ],
+    }),
+  );
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'get_domain', { id: 'd1' });
+  assert.match(r.text, /abc\._domainkey\.exemple\.com/);
+  assert.match(r.text, /abc\.dkim\.amazonses\.com/);
+  assert.match(r.text, /v=DMARC1; p=none/);
+  assert.match(r.text, /priorité 10/);
+  assert.match(r.text, /mail\.exemple\.com/);
+  assert.equal(f.calls[0]!.url, 'https://api.zendou.app/v1/domains/d1');
+});
+
+test('ZENDOU_API_URL : avec ou sans slash final, et suffixe /v1 toléré', async () => {
+  for (const apiUrl of ['http://localhost:9999', 'http://localhost:9999/', 'http://localhost:9999///', 'http://localhost:9999/v1', 'http://localhost:9999/v1/']) {
+    const f = mockFetch(() => json(200, { balance: 1, totalPurchased: 1, totalGifted: 0, totalConsumed: 0 }));
+    const c = await connect({ fetchImpl: f.impl, apiUrl });
+    await call(c, 'get_balance');
+    assert.equal(f.calls[0]!.url, 'http://localhost:9999/v1/billing/balance', apiUrl);
+  }
+});
+
+// Familles d'erreurs.
+const errBody = (statusCode: number, message: string, extra: Record<string, unknown> = {}) => ({
+  statusCode,
+  error: 'Err',
+  message,
+  errors: [message],
+  ...extra,
+});
+
+test('erreur 401', async () => {
+  const f = mockFetch(() => json(401, errBody(401, 'Clé API invalide ou révoquée')));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'get_balance');
+  assert.equal(r.isError, true);
+  assert.match(r.text, /Clé API invalide ou révoquée/);
+  assert.match(r.text, /401/);
+});
+
+test('erreur 403 compte suspendu', async () => {
+  const f = mockFetch(() => json(403, errBody(403, 'Ce compte est suspendu')));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'send_email', { from: 'a@b.com', to: 'c@d.com', subject: 's', text: 't' });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /Ce compte est suspendu/);
+});
+
+test('erreur 403 sans lecture : explique comment créer une clé avec la lecture', async () => {
+  const msg = "Cette clé API n'a pas l'autorisation de lecture : créez une clé avec la lecture autorisée.";
+  const f = mockFetch(() => json(403, errBody(403, msg)));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'list_emails');
+  assert.equal(r.isError, true);
+  assert.ok(r.text.includes(msg));
+  assert.match(r.text, /tableau de bord/);
+  assert.match(r.text, /Autoriser la lecture/);
+});
+
+test('erreur 403 avec code (CREDENTIAL_DOMAIN_OUT_OF_SCOPE)', async () => {
+  const f = mockFetch(() => json(403, errBody(403, 'Ce domaine est hors de la portée de cette clé', { code: 'CREDENTIAL_DOMAIN_OUT_OF_SCOPE' })));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'send_email', { from: 'a@b.com', to: 'c@d.com', subject: 's', text: 't' });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /CREDENTIAL_DOMAIN_OUT_OF_SCOPE/);
+  assert.match(r.text, /hors de la portée/);
+});
+
+test('erreur 404', async () => {
+  const f = mockFetch(() => json(404, errBody(404, 'Domaine introuvable')));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'get_domain', { id: 'nope' });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /Domaine introuvable/);
+});
+
+test('erreur 402 crédits insuffisants', async () => {
+  const f = mockFetch(() => json(402, errBody(402, 'Crédits insuffisants', { code: 'INSUFFICIENT_CREDITS' })));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'send_email', { from: 'a@b.com', to: 'c@d.com', subject: 's', text: 't' });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /Crédits insuffisants/);
+  assert.match(r.text, /INSUFFICIENT_CREDITS/);
+});
+
+test('erreur 429 : donne le délai', async () => {
+  const f = mockFetch(() => json(429, errBody(429, 'Trop de requêtes'), { 'retry-after': '17' }));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'get_balance');
+  assert.equal(r.isError, true);
+  assert.match(r.text, /17 seconde/);
+});
+
+test('erreur 400 avec plusieurs messages', async () => {
+  const f = mockFetch(() => json(400, { statusCode: 400, error: 'Bad Request', message: 'Requête invalide', errors: ['Requête invalide', "Le destinataire n'est pas valide"] }));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'send_email', { from: 'a@b.com', to: 'x', subject: 's', text: 't' });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /destinataire n'est pas valide/);
+});
+
+test('erreur réseau et corps non JSON', async () => {
+  const f1 = mockFetch(() => {
+    throw new TypeError('fetch failed');
+  });
+  const c1 = await connect({ fetchImpl: f1.impl });
+  const r1 = await call(c1, 'get_balance');
+  assert.equal(r1.isError, true);
+  assert.match(r1.text, /Impossible de joindre/);
+
+  const f2 = mockFetch(() => new Response('<html>Bad gateway</html>', { status: 502 }));
+  const c2 = await connect({ fetchImpl: f2.impl });
+  const r2 = await call(c2, 'get_balance');
+  assert.equal(r2.isError, true);
+  assert.match(r2.text, /502/);
+});
+
+test('clé absente : erreur claire en français, aucun appel réseau', async () => {
+  for (const apiKey of [undefined, '', '   ']) {
+    const f = mockFetch(() => json(200, {}));
+    const c = await connect({ apiKey, fetchImpl: f.impl });
+    const tools = (await c.listTools()).tools;
+    assert.equal(tools.length, 6);
+    for (const [name, args] of [
+      ['send_email', { from: 'a@b.com', to: 'c@d.com', subject: 's', text: 't' }],
+      ['get_balance', {}],
+      ['list_emails', {}],
+      ['get_email', { publicId: 'x' }],
+      ['list_domains', {}],
+      ['get_domain', { id: 'x' }],
+    ] as const) {
+      const r = await call(c, name, args);
+      assert.equal(r.isError, true, name);
+      assert.match(r.text, /ZENDOU_API_KEY/);
+      assert.match(r.text, /Clés API/);
+    }
+    assert.equal(f.calls.length, 0);
+  }
+});
+
+test('la clé n\'apparaît jamais dans une sortie, même si le backend la renvoie', async () => {
+  const echo = (status: number) =>
+    mockFetch(() =>
+      json(status, status === 200 ? { balance: KEY, totalPurchased: 1, totalGifted: 0, totalConsumed: 0 } : errBody(status, `Clé ${KEY} refusée`, { code: `C_${KEY}` })),
+    );
+  for (const status of [200, 401, 403, 404, 429, 402]) {
+    const f = echo(status);
+    const c = await connect({ fetchImpl: f.impl });
+    const r = await call(c, 'get_balance');
+    assert.ok(!r.text.includes(KEY), `statut ${status}`);
+    assert.ok(!r.text.includes('SECRETSECRET'), `statut ${status}`);
+  }
+  // Échec réseau dont le message contient la clé.
+  const f = mockFetch(() => {
+    throw new Error(`boom ${KEY}`);
+  });
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'get_balance');
+  assert.ok(!r.text.includes(KEY));
+});
+
+test('liste d\'outils exacte et descriptions en français précises', async () => {
+  const c = await connect({ fetchImpl: mockFetch(() => json(200, {})).impl });
+  const tools = (await c.listTools()).tools;
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['get_balance', 'get_domain', 'get_email', 'list_domains', 'list_emails', 'send_email']);
+  const send = tools.find((t) => t.name === 'send_email')!;
+  for (const needle of ['un seul destinataire', '128', 'vérifié', 'List-Unsubscribe', 'X-SES-']) {
+    assert.ok(send.description!.toLowerCase().includes(needle.toLowerCase()), needle);
+  }
+});
