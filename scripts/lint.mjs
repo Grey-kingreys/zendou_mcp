@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const dashes = /[–—]/;
+const dashes = new RegExp(String.fromCharCode(91, 0x2013, 0x2014, 93));
 let failed = false;
 
 function walk(dir) {
