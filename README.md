@@ -41,34 +41,19 @@ vous avez oublié la case, créez une nouvelle clé.
 
 ## Configuration des clients
 
-Remplacez `zd_live_VOTRE_CLE` par votre clé.
-
-### Claude Code
-
-```bash
-claude mcp add --env ZENDOU_API_KEY=zd_live_VOTRE_CLE --transport stdio zendou -- npx -y @zendou/mcp
-```
-
-Ou, pour partager la configuration d'un projet, un fichier `.mcp.json` à la racine (la clé est
-lue dans votre environnement, ne la committez pas) :
-
-```json
-{
-  "mcpServers": {
-    "zendou": {
-      "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "@zendou/mcp"],
-      "env": { "ZENDOU_API_KEY": "${ZENDOU_API_KEY}" }
-    }
-  }
-}
-```
+Formats vérifiés le 23/10/2026 aux documentations officielles. Remplacez `zd_live_VOTRE_CLE`
+par votre clé.
 
 ### Claude Desktop
 
-Ouvrez **Paramètres, Développeur, Modifier la configuration** pour accéder à
-`claude_desktop_config.json`, puis ajoutez :
+Dans le menu **Claude** de la barre de menus du système (pas dans les réglages de la fenêtre),
+choisissez **Settings...**, onglet **Developer**, puis le bouton **Edit Config**. Le fichier
+`claude_desktop_config.json` se trouve à :
+
+- macOS : `~/Library/Application Support/Claude/claude_desktop_config.json`
+- Windows : `%APPDATA%\Claude\claude_desktop_config.json`
+
+Ajoutez :
 
 ```json
 {
@@ -82,11 +67,39 @@ Ouvrez **Paramètres, Développeur, Modifier la configuration** pour accéder à
 }
 ```
 
-Redémarrez Claude Desktop ensuite.
+Quittez complètement Claude Desktop, puis relancez-le. En cas de souci, consultez les journaux
+`mcp*.log` dans `~/Library/Logs/Claude` (macOS) ou `%APPDATA%\Claude\logs` (Windows).
+
+### Claude Code
+
+```bash
+claude mcp add --env ZENDOU_API_KEY=zd_live_VOTRE_CLE --transport stdio zendou -- npx -y @zendou/mcp
+```
+
+Les options de Claude Code viennent avant le nom du serveur, et `--` sépare la commande du
+serveur. Si une autre option suit `--env`, elle sépare `--env` du nom.
+
+Pour partager la configuration d'un projet, un fichier `.mcp.json` à la racine, au même format
+`mcpServers` (une entrée sans `type` est lue comme stdio). Il accepte `${VAR}` et
+`${VAR:-defaut}` dans `command`, `args` et `env` : la clé est lue dans votre environnement, ne
+la committez pas.
+
+```json
+{
+  "mcpServers": {
+    "zendou": {
+      "command": "npx",
+      "args": ["-y", "@zendou/mcp"],
+      "env": { "ZENDOU_API_KEY": "${ZENDOU_API_KEY}" }
+    }
+  }
+}
+```
 
 ### Cursor
 
-Fichier `.cursor/mcp.json` (projet) ou `~/.cursor/mcp.json` (tous vos projets) :
+Fichier `.cursor/mcp.json` (dans le projet) ou `~/.cursor/mcp.json` (global), avec
+l'interpolation `${env:NOM}` :
 
 ```json
 {
@@ -129,6 +142,9 @@ clé ou un identifiant SMTP, ni recharger des crédits.
   lecture que si vous en avez besoin, et préférez une clé dédiée à l'assistant.
 - **Portée par domaine.** Une clé limitée à certains domaines ne peut envoyer, ni lire, que
   pour ces domaines ; le reste répond comme s'il n'existait pas.
+- **`ZENDOU_API_URL` reçoit votre clé.** Ne la renseignez que pour l'API Zendou, en `https://`.
+  Le serveur refuse `http://` sauf pour `localhost` et `127.0.0.1` (développement), n'accepte
+  pas les redirections et plafonne les réponses lues à 5 Mo.
 - Ne committez jamais une clé. En cas de doute, révoquez-la depuis le tableau de bord.
 
 ## Développement
