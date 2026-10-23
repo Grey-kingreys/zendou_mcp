@@ -338,6 +338,92 @@ test('erreur 400 avec plusieurs messages', async () => {
   assert.match(r.text, /destinataire n'est pas valide/);
 });
 
+test('erreur 400 au format réel du backend : message === errors.join(" "), sans doublon', async () => {
+  const errors = ['Le champ subject est requis', "Le destinataire n'est pas valide"];
+  const f = mockFetch(() => json(400, { statusCode: 400, error: 'Bad Request', message: errors.join(' '), errors }));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'send_email', { from: 'a@b.com', to: 'x', subject: 's', text: 't' });
+  assert.equal(r.isError, true);
+  assert.equal(r.text.split('Le champ subject est requis').length - 1, 1);
+  assert.equal(r.text.split("Le destinataire n'est pas valide").length - 1, 1);
+});
+
+test('réponse trop grosse : refus immédiat sur content-length', async () => {
+  const f = mockFetch(() => json(200, { balance: 1 }, { 'content-length': String(6 * 1024 * 1024) }));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'get_balance');
+  assert.equal(r.isError, true);
+  assert.match(r.text, /dépasse 5 Mo/);
+});
+
+test('réponse trop grosse : lecture en flux interrompue au plafond', async () => {
+  let pulled = 0;
+  const chunk = new Uint8Array(1024 * 1024).fill(97);
+  const f = mockFetch(
+    () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            pulled++;
+            if (pulled > 50) controller.close();
+            else controller.enqueue(chunk);
+          },
+        }),
+        { status: 200 },
+      ),
+  );
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'get_balance');
+  assert.equal(r.isError, true);
+  assert.match(r.text, /dépasse 5 Mo/);
+  assert.ok(pulled < 20, `lu ${pulled} Mo avant l'arrêt`);
+});
+
+test('http:// refusé hors localhost et 127.0.0.1, aucun appel réseau', async () => {
+  for (const apiUrl of ['http://api.exemple.com', 'http://192.168.1.10:3000']) {
+    const f = mockFetch(() => json(200, {}));
+    const c = await connect({ fetchImpl: f.impl, apiUrl });
+    const r = await call(c, 'get_balance');
+    assert.equal(r.isError, true, apiUrl);
+    assert.match(r.text, /https:\/\//);
+    assert.match(r.text, /ZENDOU_API_URL/);
+    assert.equal(f.calls.length, 0);
+    assert.ok(!r.text.includes(KEY));
+  }
+});
+
+test('ZENDOU_API_URL sans schéma : message français, pas « Erreur inattendue »', async () => {
+  for (const apiUrl of ['api.zendou.app', 'ftp://exemple.com']) {
+    const f = mockFetch(() => json(200, {}));
+    const c = await connect({ fetchImpl: f.impl, apiUrl });
+    const r = await call(c, 'get_balance');
+    assert.equal(r.isError, true, apiUrl);
+    assert.match(r.text, /Vérifiez la variable ZENDOU_API_URL/);
+    assert.doesNotMatch(r.text, /Erreur inattendue/);
+    assert.equal(f.calls.length, 0);
+  }
+});
+
+test('redirections refusées : fetch appelé avec redirect: "error"', async () => {
+  let redirect: RequestRedirect | undefined;
+  const impl = (async (_u: URL | string, init?: RequestInit) => {
+    redirect = init?.redirect;
+    return json(200, { balance: 1, totalPurchased: 1, totalGifted: 0, totalConsumed: 0 });
+  }) as typeof fetch;
+  const c = await connect({ fetchImpl: impl });
+  await call(c, 'get_balance');
+  assert.equal(redirect, 'error');
+});
+
+test('description de send_email : mentionne queued et suppressed', async () => {
+  const f = mockFetch(() => json(200, {}));
+  const c = await connect({ fetchImpl: f.impl });
+  const tools = (await c.listTools()).tools;
+  const t = tools.find((x) => x.name === 'send_email')!;
+  assert.match(t.description ?? '', /queued/);
+  assert.match(t.description ?? '', /suppressed/);
+});
+
 test('erreur réseau et corps non JSON', async () => {
   const f1 = mockFetch(() => {
     throw new TypeError('fetch failed');

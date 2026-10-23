@@ -1,5 +1,7 @@
 export const DEFAULT_API_URL = 'https://api.zendou.app';
 export const DEFAULT_TIMEOUT_MS = 20_000;
+/** Taille maximale d'une réponse de l'API lue en mémoire. */
+export const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 
 export interface ClientOptions {
   apiKey: string | undefined;
@@ -30,8 +32,30 @@ export function normalizeApiUrl(raw: string | undefined): string {
   return url;
 }
 
+/**
+ * Vérifie l'adresse de l'API. Renvoie un message d'erreur français si elle est
+ * inutilisable (sans schéma, ni http ni https, ou http hors localhost).
+ */
+export function checkApiUrl(baseUrl: string): string | undefined {
+  const hint = 'Vérifiez la variable ZENDOU_API_URL.';
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    return `L'adresse de l'API Zendou (« ${baseUrl} ») n'est pas valide : elle doit commencer par https://. ${hint}`;
+  }
+  if (parsed.protocol === 'https:') return undefined;
+  if (parsed.protocol === 'http:') {
+    const host = parsed.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') return undefined;
+    return `L'adresse de l'API Zendou (${baseUrl}) utilise http:// : votre clé API serait envoyée en clair. Seul https:// est accepté, sauf pour localhost et 127.0.0.1. ${hint}`;
+  }
+  return `L'adresse de l'API Zendou (« ${baseUrl} ») n'est pas valide : elle doit commencer par https://. ${hint}`;
+}
+
 export class ZendouClient {
   readonly baseUrl: string;
+  private readonly urlError: string | undefined;
   private readonly apiKey: string | undefined;
   private readonly userAgent: string;
   private readonly timeoutMs: number;
@@ -40,6 +64,7 @@ export class ZendouClient {
   constructor(options: ClientOptions) {
     this.apiKey = options.apiKey?.trim() || undefined;
     this.baseUrl = normalizeApiUrl(options.apiUrl);
+    this.urlError = checkApiUrl(this.baseUrl);
     this.userAgent = options.userAgent;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = options.fetchImpl ?? fetch;
@@ -62,6 +87,9 @@ export class ZendouClient {
     if (!this.apiKey) {
       throw new ZendouError(MISSING_KEY_MESSAGE);
     }
+    if (this.urlError) {
+      throw new ZendouError(this.redact(this.urlError));
+    }
     const url = new URL(this.baseUrl + path);
     for (const [k, v] of Object.entries(options.query ?? {})) {
       if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
@@ -75,6 +103,7 @@ export class ZendouClient {
       method,
       headers,
       signal: AbortSignal.timeout(this.timeoutMs),
+      redirect: 'error',
     };
     if (options.body !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -98,7 +127,25 @@ export class ZendouClient {
       );
     }
 
-    const raw = await response.text();
+    const tooBig = () =>
+      new ZendouError(
+        `La réponse de l'API Zendou dépasse ${MAX_RESPONSE_BYTES / (1024 * 1024)} Mo : elle est refusée. Vérifiez la variable ZENDOU_API_URL.`,
+        response.status,
+      );
+    const declared = Number(response.headers.get('content-length'));
+    if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+      void response.body?.cancel().catch(() => undefined);
+      throw tooBig();
+    }
+    let raw: string;
+    try {
+      raw = await readLimited(response, tooBig);
+    } catch (err) {
+      if (err instanceof ZendouError) throw err;
+      throw new ZendouError(
+        `Lecture de la réponse de l'API Zendou interrompue (${this.baseUrl}). Réessayez dans un instant.`,
+      );
+    }
     let data: unknown;
     try {
       data = raw ? JSON.parse(raw) : undefined;
@@ -125,12 +172,32 @@ export class ZendouClient {
       ? body.errors.filter((e): e is string => typeof e === 'string')
       : [];
     let message = rawMessage ?? errors[0] ?? `Erreur HTTP ${response.status}.`;
-    const extra = errors.filter((e) => e !== message);
+    // Le backend garantit message === errors.join(' ') : on n'ajoute que ce que message ne contient pas.
+    const extra = errors.filter((e) => !message.includes(e));
     if (extra.length > 0) message += ` (${extra.join(' ; ')})`;
     const code = typeof body.code === 'string' ? body.code : undefined;
     const retryAfter = response.headers.get('retry-after') ?? undefined;
     return new ZendouError(this.redact(message), response.status, code, retryAfter);
   }
+}
+
+/** Lit le corps en flux et s'arrête dès que le plafond est dépassé. */
+async function readLimited(response: Response, tooBig: () => ZendouError): Promise<string> {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_RESPONSE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw tooBig();
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 export const MISSING_KEY_MESSAGE =

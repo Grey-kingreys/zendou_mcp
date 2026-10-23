@@ -40,7 +40,7 @@ export function createServer(client: ZendouClient): McpServer {
         'Le domaine de `from` (et de `replyTo`) doit être un domaine vérifié de votre compte. ' +
         'Fournissez `html`, `text` ou les deux (au moins un des deux est requis). ' +
         '`headers` : 20 en-têtes au plus ; seuls `List-Unsubscribe`, `List-Unsubscribe-Post` et les en-têtes `X-*` (hors `X-SES-*`) sont acceptés, en ASCII imprimable. ' +
-        "Réponse : un identifiant et le statut `queued` ; l'envoi consomme 1 crédit. Le backend reste l'autorité sur toutes les règles.",
+        "Réponse : un identifiant et le statut `queued` (en file d'envoi) ou `suppressed` (destinataire sur la liste de suppression : rien n'est envoyé ni débité) ; un envoi mis en file consomme 1 crédit. Le backend reste l'autorité sur toutes les règles.",
       inputSchema: {
         from: z
           .string()
