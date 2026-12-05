@@ -23,7 +23,7 @@ async function readBody(req: IncomingMessage): Promise<string> {
   return s;
 }
 
-test('binaire compilé : initialisation, 6 outils, appel réel via HTTP local', async () => {
+test('binaire compilé : initialisation, 9 outils, appel réel via HTTP local', async () => {
   const seen: Seen[] = [];
   const http = createServer(async (req, res) => {
     seen.push({
@@ -62,9 +62,9 @@ test('binaire compilé : initialisation, 6 outils, appel réel via HTTP local', 
     const { tools } = await client.listTools();
     assert.deepEqual(
       tools.map((t) => t.name).sort(),
-      ['get_balance', 'get_domain', 'get_email', 'list_domains', 'list_emails', 'send_email'],
+      ['add_domain', 'get_balance', 'get_credit_history', 'get_domain', 'get_email', 'list_domains', 'list_emails', 'send_email', 'verify_domain'],
     );
-    assert.equal(tools.length, 6);
+    assert.equal(tools.length, 9);
 
     const bal = (await client.callTool({ name: 'get_balance', arguments: {} })) as { content: { text: string }[]; isError?: boolean };
     assert.ok(!bal.isError);
@@ -94,7 +94,7 @@ test('binaire compilé : initialisation, 6 outils, appel réel via HTTP local', 
   assert.ok(!stderr.includes(KEY), 'la clé ne doit pas figurer dans les journaux (stderr)');
 });
 
-test('binaire compilé sans clé : démarre, liste les 6 outils, chaque outil explique la configuration', async () => {
+test('binaire compilé sans clé : démarre, liste les 9 outils, chaque outil explique la configuration', async () => {
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [BIN],
@@ -104,7 +104,7 @@ test('binaire compilé sans clé : démarre, liste les 6 outils, chaque outil ex
   const client = new Client({ name: 'stdio-test', version: '1.0.0' });
   try {
     await client.connect(transport);
-    assert.equal((await client.listTools()).tools.length, 6);
+    assert.equal((await client.listTools()).tools.length, 9);
     const r = (await client.callTool({ name: 'get_balance', arguments: {} })) as { content: { text: string }[]; isError?: boolean };
     assert.equal(r.isError, true);
     assert.match(r.content[0]!.text, /ZENDOU_API_KEY/);

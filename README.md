@@ -3,7 +3,7 @@
 Serveur MCP (Model Context Protocol) pour [Zendou](https://zendou.app), le service d'email
 transactionnel pour la Guinée. Il permet à votre assistant IA (Claude Desktop, Claude Code,
 Cursor, tout client MCP) d'envoyer un email, de consulter votre solde de crédits, de relire le
-journal des envois et de vérifier l'état de vos domaines.
+journal des envois, d'ajouter et de vérifier vos domaines.
 
 Le serveur tourne **sur votre machine**, avec votre clé API Zendou. Il ne fait que traduire les
 demandes de l'assistant en appels à l'API publique de Zendou : toutes les règles restent
@@ -33,7 +33,8 @@ des messages. Ses journaux sont écrits sur la sortie d'erreur.
 1. Connectez-vous au tableau de bord Zendou, menu **Clés API**.
 2. Créez une clé. Pour que l'assistant puisse lire le journal des envois et les domaines,
    cochez **Autoriser la lecture**. Sans cette case, la clé ne permet que d'envoyer des emails
-   et de lire le solde.
+   et de lire le solde. Pour qu'il puisse aussi ajouter et vérifier des domaines, cochez
+   **Gestion des domaines** (clé valable pour tous les domaines uniquement).
 3. Copiez la clé : elle n'est affichée qu'une fois.
 
 La permission de lecture se choisit à la création et ne peut pas être ajoutée ensuite : si
@@ -124,13 +125,20 @@ l'interpolation `${env:NOM}` :
 | `get_email` | Détail et état de livraison d'un email | clé avec lecture |
 | `list_domains` | Domaines du compte et leur statut | clé avec lecture |
 | `get_domain` | Statut d'un domaine et enregistrements DNS à créer | clé avec lecture |
+| `get_credit_history` | Historique des crédits (`page`, `limit`) : achats, envois, remboursements | clé avec lecture |
+| `add_domain` | Ajoute un domaine (`name`) et renvoie les enregistrements DNS à copier ; 10 ajouts par heure ; préférez un sous-domaine dédié (ex. `mail.exemple.com`) | clé avec « Gestion des domaines » |
+| `verify_domain` | Lance la vérification d'un domaine (`id`) et renvoie son statut | clé avec « Gestion des domaines » |
+
+La permission « Gestion des domaines » se coche à la création de la clé, comme la lecture ; elle est
+décochée par défaut, ne peut pas être ajoutée ensuite et est réservée aux clés valables pour tous
+les domaines. Une clé sans elle reçoit une erreur 403 sur `add_domain` et `verify_domain`.
 
 Règles de `send_email` : un seul destinataire ; `Nom <adresse>` accepté (nom de 128 caractères
 au plus) ; domaine expéditeur vérifié ; `html` ou `text` requis ; `headers` limités à 20, parmi
 `List-Unsubscribe`, `List-Unsubscribe-Post` et `X-*` (hors `X-SES-*`), en ASCII imprimable.
 
-Le serveur n'écrit rien d'autre que l'envoi : il ne peut ni créer ni supprimer un domaine, une
-clé ou un identifiant SMTP, ni recharger des crédits.
+Aucun outil ne supprime de domaine : la suppression reste dans le tableau de bord. Le serveur ne
+peut ni créer ni supprimer une clé ou un identifiant SMTP, ni recharger des crédits.
 
 ## Sécurité
 

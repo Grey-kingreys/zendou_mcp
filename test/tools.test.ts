@@ -445,7 +445,7 @@ test('clé absente : erreur claire en français, aucun appel réseau', async () 
     const f = mockFetch(() => json(200, {}));
     const c = await connect({ apiKey, fetchImpl: f.impl });
     const tools = (await c.listTools()).tools;
-    assert.equal(tools.length, 6);
+    assert.equal(tools.length, 9);
     for (const [name, args] of [
       ['send_email', { from: 'a@b.com', to: 'c@d.com', subject: 's', text: 't' }],
       ['get_balance', {}],
@@ -453,6 +453,9 @@ test('clé absente : erreur claire en français, aucun appel réseau', async () 
       ['get_email', { publicId: 'x' }],
       ['list_domains', {}],
       ['get_domain', { id: 'x' }],
+      ['get_credit_history', {}],
+      ['add_domain', { name: 'mail.exemple.com' }],
+      ['verify_domain', { id: 'x' }],
     ] as const) {
       const r = await call(c, name, args);
       assert.equal(r.isError, true, name);
@@ -475,6 +478,18 @@ test('la clé n\'apparaît jamais dans une sortie, même si le backend la renvoi
     assert.ok(!r.text.includes(KEY), `statut ${status}`);
     assert.ok(!r.text.includes('SECRETSECRET'), `statut ${status}`);
   }
+  // Nouveaux outils : la clé renvoyée par le backend est masquée.
+  const leak = mockFetch(() => json(200, { id: KEY, name: KEY, status: KEY, items: [{ delta: 1, reason: KEY, reference: KEY, createdAt: KEY }], total: 1, page: 1, limit: 1, totalPages: 1 }));
+  const cl = await connect({ fetchImpl: leak.impl });
+  for (const [name, args] of [
+    ['get_credit_history', {}],
+    ['add_domain', { name: 'mail.exemple.com' }],
+    ['verify_domain', { id: 'd1' }],
+  ] as const) {
+    const out = await call(cl, name, args);
+    assert.ok(!out.text.includes(KEY), name);
+    assert.ok(!out.text.includes('SECRETSECRET'), name);
+  }
   // Échec réseau dont le message contient la clé.
   const f = mockFetch(() => {
     throw new Error(`boom ${KEY}`);
@@ -487,9 +502,142 @@ test('la clé n\'apparaît jamais dans une sortie, même si le backend la renvoi
 test('liste d\'outils exacte et descriptions en français précises', async () => {
   const c = await connect({ fetchImpl: mockFetch(() => json(200, {})).impl });
   const tools = (await c.listTools()).tools;
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['get_balance', 'get_domain', 'get_email', 'list_domains', 'list_emails', 'send_email']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['add_domain', 'get_balance', 'get_credit_history', 'get_domain', 'get_email', 'list_domains', 'list_emails', 'send_email', 'verify_domain']);
   const send = tools.find((t) => t.name === 'send_email')!;
   for (const needle of ['un seul destinataire', '128', 'vérifié', 'List-Unsubscribe', 'X-SES-']) {
     assert.ok(send.description!.toLowerCase().includes(needle.toLowerCase()), needle);
   }
+});
+
+test('get_credit_history : route, pagination et motifs en français', async () => {
+  const f = mockFetch(() =>
+    json(200, {
+      items: [
+        { delta: 1000, reason: 'TOPUP', reference: 'tp_1', createdAt: '2026-12-01T10:00:00Z' },
+        { delta: -2500, reason: 'TOPUP_REFUND', reference: null, createdAt: '2026-12-01T09:00:00Z' },
+        { delta: 1000, reason: 'WELCOME_BONUS', reference: null, createdAt: '2026-11-30T09:00:00Z' },
+        { delta: 50, reason: 'ADMIN_GRANT', reference: null, createdAt: '2026-11-29T09:00:00Z' },
+        { delta: -1, reason: 'SEND', reference: 'em_1', createdAt: '2026-11-28T09:00:00Z' },
+        { delta: 1, reason: 'SEND_REFUND', reference: 'em_1', createdAt: '2026-11-28T09:01:00Z' },
+        { delta: 7, reason: 'NOUVEAU_MOTIF', reference: null, createdAt: '2026-11-27T09:00:00Z' },
+      ],
+      total: 7,
+      page: 2,
+      limit: 20,
+      totalPages: 1,
+    }),
+  );
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'get_credit_history', { page: 2, limit: 20 });
+  assert.equal(r.isError, false);
+  const k = f.calls[0]!;
+  assert.equal(k.method, 'GET');
+  assert.equal(k.url, 'https://api.zendou.app/v1/billing/entries?page=2&limit=20');
+  assert.equal(k.body, undefined);
+  assert.match(r.text, /\+1000 crédit\(s\) \| achat de crédits \| référence tp_1/);
+  assert.match(r.text, /-2500 crédit\(s\) \| remboursement d'un achat/);
+  assert.match(r.text, /crédits de bienvenue/);
+  assert.match(r.text, /ajout par l'équipe Zendou/);
+  assert.match(r.text, /-1 crédit\(s\) \| envoi \| référence em_1/);
+  assert.match(r.text, /\+1 crédit\(s\) \| remboursement \(envoi échoué\)/);
+  assert.match(r.text, /\+7 crédit\(s\) \| NOUVEAU_MOTIF/);
+});
+
+test('get_credit_history : sans paramètre, aucune query ; bornes validées', async () => {
+  const f = mockFetch(() => json(200, { items: [], total: 0, page: 1, limit: 20, totalPages: 0 }));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'get_credit_history');
+  assert.equal(f.calls[0]!.url, 'https://api.zendou.app/v1/billing/entries');
+  assert.match(r.text, /Aucun mouvement/);
+  for (const args of [{ page: 0 }, { limit: 101 }]) {
+    assert.equal((await call(c, 'get_credit_history', args)).isError, true);
+  }
+  assert.equal(f.calls.length, 1);
+});
+
+test('add_domain : POST /v1/domains avec { name }, rendu comme get_domain', async () => {
+  const f = mockFetch(() =>
+    json(201, {
+      id: 'd9',
+      name: 'mail.exemple.com',
+      status: 'PENDING',
+      verifiedAt: null,
+      createdAt: '2026-12-05',
+      mailFromDomain: 'bounce.mail.exemple.com',
+      mailFromStatus: 'PENDING',
+      dkimRecords: [{ type: 'CNAME', name: 'a._domainkey.mail.exemple.com', value: 'a.dkim.amazonses.com' }],
+      recommendedRecords: [],
+    }),
+  );
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'add_domain', { name: 'mail.exemple.com' });
+  assert.equal(r.isError, false);
+  const k = f.calls[0]!;
+  assert.equal(k.method, 'POST');
+  assert.equal(k.url, 'https://api.zendou.app/v1/domains');
+  assert.deepEqual(k.body, { name: 'mail.exemple.com' });
+  assert.match(r.text, /Domaine mail\.exemple\.com \(id d9\)/);
+  assert.match(r.text, /a\.dkim\.amazonses\.com/);
+});
+
+test('add_domain : erreurs 403, 409 et 429 avec le message du backend', async () => {
+  for (const [status, message, extra] of [
+    [403, "Cette clé API n'a pas la permission de gérer les domaines.", /HTTP 403/],
+    [409, 'Ce domaine est déjà utilisé.', /HTTP 409/],
+    [429, 'Trop de domaines ajoutés.', /30 seconde/],
+  ] as const) {
+    const f = mockFetch(() => json(status, errBody(status, message), status === 429 ? { 'retry-after': '30' } : {}));
+    const c = await connect({ fetchImpl: f.impl });
+    const r = await call(c, 'add_domain', { name: 'x.exemple.com' });
+    assert.equal(r.isError, true, String(status));
+    assert.ok(r.text.includes(message), String(status));
+    assert.match(r.text, extra);
+  }
+});
+
+test('verify_domain : POST /v1/domains/:id/check, id encodé, résultat formaté', async () => {
+  const f = mockFetch(() =>
+    json(200, { id: 'd 1/x', status: 'VERIFIED', verifiedAt: '2026-12-05T10:00:00Z', mailFromStatus: 'SUCCESS' }),
+  );
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'verify_domain', { id: 'd 1/x' });
+  assert.equal(r.isError, false);
+  const k = f.calls[0]!;
+  assert.equal(k.method, 'POST');
+  assert.equal(k.url, 'https://api.zendou.app/v1/domains/d%201%2Fx/check');
+  assert.equal(k.body, undefined);
+  assert.match(r.text, /Statut : VERIFIED/);
+  assert.match(r.text, /Statut MAIL FROM : SUCCESS/);
+  assert.match(r.text, /est vérifié/);
+
+  const f2 = mockFetch(() => json(200, { id: 'd2', status: 'PENDING', verifiedAt: null, mailFromStatus: null }));
+  const c2 = await connect({ fetchImpl: f2.impl });
+  const r2 = await call(c2, 'verify_domain', { id: 'd2' });
+  assert.match(r2.text, /Statut : PENDING/);
+  assert.match(r2.text, /pas encore vérifié/);
+});
+
+test('verify_domain : erreur 403 transmise avec le message du backend', async () => {
+  const msg = "Cette clé API n'a pas la permission de gérer les domaines.";
+  const f = mockFetch(() => json(403, errBody(403, msg)));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'verify_domain', { id: 'd1' });
+  assert.equal(r.isError, true);
+  assert.ok(r.text.includes(msg));
+  assert.match(r.text, /HTTP 403/);
+});
+
+test('annotations des nouveaux outils', async () => {
+  const c = await connect({ fetchImpl: mockFetch(() => json(200, {})).impl });
+  const tools = (await c.listTools()).tools;
+  const a = (n: string) => tools.find((t) => t.name === n)!.annotations!;
+  assert.equal(a('get_credit_history').readOnlyHint, true);
+  assert.deepEqual(
+    [a('add_domain').readOnlyHint, a('add_domain').destructiveHint, a('add_domain').idempotentHint],
+    [false, false, false],
+  );
+  assert.deepEqual(
+    [a('verify_domain').readOnlyHint, a('verify_domain').destructiveHint, a('verify_domain').idempotentHint],
+    [false, false, true],
+  );
 });

@@ -4,14 +4,16 @@ import { ZendouClient } from './client.js';
 import {
   describeError,
   formatBalance,
+  formatCreditHistory,
   formatDomain,
+  formatDomainCheck,
   formatDomainList,
   formatEmail,
   formatEmailList,
   formatSend,
 } from './format.js';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 type Obj = Record<string, unknown>;
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
@@ -26,6 +28,9 @@ async function run(client: ZendouClient, fn: () => Promise<string>): Promise<Too
 
 const READ_NOTE =
   " Nécessite une clé API créée avec « Autoriser la lecture » ; sinon l'API répond 403.";
+
+const MANAGE_NOTE =
+  " Nécessite une clé API créée avec la permission « Gestion des domaines » (réservée aux clés valables pour tous les domaines) ; sinon l'API répond 403.";
 
 export function createServer(client: ZendouClient): McpServer {
   const server = new McpServer({ name: 'zendou', version: VERSION });
@@ -173,6 +178,67 @@ export function createServer(client: ZendouClient): McpServer {
     (args) =>
       run(client, async () =>
         formatDomain(await client.request<Obj>('GET', `/v1/domains/${encodeURIComponent(args.id)}`)),
+      ),
+  );
+
+  server.registerTool(
+    'get_credit_history',
+    {
+      title: 'Historique des crédits',
+      description:
+        "Liste les mouvements de crédits du compte (le plus récent d'abord), avec pagination : date, variation (+ ou -), motif (achat, remboursement, crédits de bienvenue, ajout par l'équipe, envoi, remboursement d'un envoi échoué) et référence." +
+        READ_NOTE,
+      inputSchema: {
+        page: z.number().int().min(1).optional().describe('Numéro de page, à partir de 1.'),
+        limit: z.number().int().min(1).max(100).optional().describe("Nombre d'éléments par page (1 à 100)."),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    (args) =>
+      run(client, async () =>
+        formatCreditHistory(
+          await client.request<Obj>('GET', '/v1/billing/entries', {
+            query: { page: args.page, limit: args.limit },
+          }),
+        ),
+      ),
+  );
+
+  server.registerTool(
+    'add_domain',
+    {
+      title: 'Ajouter un domaine',
+      description:
+        "Ajoute un domaine d'envoi au compte et renvoie son statut et les enregistrements DNS à copier chez le registrar (comme get_domain). Conseil : utilisez un sous-domaine dédié à l'envoi (ex. `mail.exemple.com`). Limite : 10 ajouts par heure. Un nom de domaine déjà pris renvoie 409." +
+        MANAGE_NOTE,
+      inputSchema: {
+        name: z.string().min(1).describe('Nom du domaine à ajouter, ex. `mail.exemple.com`.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    (args) =>
+      run(client, async () =>
+        formatDomain(await client.request<Obj>('POST', '/v1/domains', { body: { name: args.name } })),
+      ),
+  );
+
+  server.registerTool(
+    'verify_domain',
+    {
+      title: "Lancer la vérification d'un domaine",
+      description:
+        "Relance la vérification d'un domaine auprès de la plateforme d'envoi une fois les enregistrements DNS créés (voir get_domain) : renvoie le statut (PENDING, VERIFIED, FAILED, TEMPORARY_FAILURE) et le statut MAIL FROM. La propagation DNS peut prendre du temps : réessayez plus tard si le domaine n'est pas encore vérifié." +
+        MANAGE_NOTE,
+      inputSchema: {
+        id: z.string().min(1).describe('Identifiant du domaine (champ `id` de list_domains ou add_domain).'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    (args) =>
+      run(client, async () =>
+        formatDomainCheck(
+          await client.request<Obj>('POST', `/v1/domains/${encodeURIComponent(args.id)}/check`),
+        ),
       ),
   );
 
