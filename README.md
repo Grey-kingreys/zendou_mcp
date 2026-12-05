@@ -3,7 +3,7 @@
 Serveur MCP (Model Context Protocol) pour [Zendou](https://zendou.app), le service d'email
 transactionnel pour la Guinée. Il permet à votre assistant IA (Claude Desktop, Claude Code,
 Cursor, tout client MCP) d'envoyer un email, de consulter votre solde de crédits, de relire le
-journal des envois et de vérifier l'état de vos domaines.
+journal des envois, d'ajouter et de vérifier vos domaines.
 
 Le serveur tourne **sur votre machine**, avec votre clé API Zendou. Il ne fait que traduire les
 demandes de l'assistant en appels à l'API publique de Zendou : toutes les règles restent
@@ -30,14 +30,21 @@ des messages. Ses journaux sont écrits sur la sortie d'erreur.
 
 ## Créer une clé API
 
-1. Connectez-vous au tableau de bord Zendou, menu **Clés API**.
-2. Créez une clé. Pour que l'assistant puisse lire le journal des envois et les domaines,
-   cochez **Autoriser la lecture**. Sans cette case, la clé ne permet que d'envoyer des emails
-   et de lire le solde.
-3. Copiez la clé : elle n'est affichée qu'une fois.
+1. Connectez-vous au tableau de bord Zendou et ouvrez la page **Assistants IA (MCP)**.
+2. Créez une clé dédiée à l'assistant : la page affiche la clé (une seule fois) et la
+   **configuration prête à copier** pour votre client (Claude Desktop, Claude Code, Cursor,
+   formulaire graphique), clé incluse. Les sections ci-dessous décrivent ces mêmes formats.
+3. Les permissions se choisissent à la création et ne peuvent pas être ajoutées ensuite : si
+   une case manque, créez une nouvelle clé.
 
-La permission de lecture se choisit à la création et ne peut pas être ajoutée ensuite : si
-vous avez oublié la case, créez une nouvelle clé.
+Permissions recommandées :
+
+- **Lecture** : pour commencer. L'assistant peut lire le solde, le journal des envois, les
+  domaines et l'historique des crédits.
+- **Envoi** : seulement si vous validez chaque envoi avant qu'il parte. Décochée, la clé reçoit
+  une erreur 403 (`SEND_NOT_ALLOWED`) sur `send_email`.
+- **Gestion des domaines** : si vous voulez que l'assistant ajoute et vérifie des domaines
+  (clé valable pour tous les domaines uniquement).
 
 ## Configuration des clients
 
@@ -114,30 +121,64 @@ l'interpolation `${env:NOM}` :
 }
 ```
 
+### Formulaire graphique (Claude Code dans VS Code, autres clients)
+
+Si votre client propose un formulaire « Add MCP server » :
+
+| Champ | Valeur |
+|---|---|
+| Name | `zendou` |
+| Transport | Local command (stdio) |
+| Command | `npx` |
+| Arguments (un par ligne) | `-y` puis `@zendou/mcp` |
+| Environment variables (une par ligne, sans guillemets) | `ZENDOU_API_KEY=zd_live_VOTRE_CLE` |
+| Scope | Local ou User |
+
+Évitez le scope « Project » : il écrit un fichier `.mcp.json` dans le projet, avec votre clé
+en clair, qui risque d'être committé. Après l'ajout, ouvrez une nouvelle conversation pour que
+les outils soient chargés. Sous Windows, si `npx` ne démarre pas, mettez `cmd` en commande et
+`/c`, `npx`, `-y`, `@zendou/mcp` en arguments.
+
 ## Outils
 
 | Outil | Rôle | Clé requise |
 |---|---|---|
-| `send_email` | Envoie un email (`from`, `to`, `subject`, `html`/`text`, `replyTo`, `headers`) | toute clé active |
+| `send_email` | Envoie un email (`from`, `to`, `subject`, `html`/`text`, `replyTo`, `headers`) | clé avec « Envoi » |
 | `get_balance` | Solde de crédits | toute clé active |
 | `list_emails` | Journal des envois, avec filtres (`status`, `channel`, `from`, `to`, `q`) et pagination | clé avec lecture |
 | `get_email` | Détail et état de livraison d'un email | clé avec lecture |
 | `list_domains` | Domaines du compte et leur statut | clé avec lecture |
 | `get_domain` | Statut d'un domaine et enregistrements DNS à créer | clé avec lecture |
+| `get_credit_history` | Historique des crédits (`page`, `limit`) : achats, envois, remboursements | clé avec lecture |
+| `add_domain` | Ajoute un domaine (`name`) et renvoie les enregistrements DNS à copier ; 10 ajouts par heure ; préférez un sous-domaine dédié (ex. `mail.exemple.com`) | clé avec « Gestion des domaines » |
+| `verify_domain` | Lance la vérification d'un domaine (`id`) et renvoie son statut | clé avec « Gestion des domaines » |
+
+Les permissions « Envoi », « Lecture » et « Gestion des domaines » se choisissent à la création
+de la clé et ne peuvent pas être ajoutées ensuite ; « Gestion des domaines » est réservée aux clés
+valables pour tous les domaines. Une clé sans la permission requise reçoit une erreur 403 (code
+`SEND_NOT_ALLOWED` pour `send_email`). Le serveur transmet aussi à l'assistant des
+instructions d'usage (confirmation avant tout envoi, parcours d'ajout d'un domaine).
 
 Règles de `send_email` : un seul destinataire ; `Nom <adresse>` accepté (nom de 128 caractères
 au plus) ; domaine expéditeur vérifié ; `html` ou `text` requis ; `headers` limités à 20, parmi
 `List-Unsubscribe`, `List-Unsubscribe-Post` et `X-*` (hors `X-SES-*`), en ASCII imprimable.
 
-Le serveur n'écrit rien d'autre que l'envoi : il ne peut ni créer ni supprimer un domaine, une
-clé ou un identifiant SMTP, ni recharger des crédits.
+Aucun outil ne supprime de domaine : la suppression reste dans le tableau de bord. Le serveur ne
+peut ni créer ni supprimer une clé ou un identifiant SMTP, ni recharger des crédits.
 
 ## Sécurité
 
 - **La clé reste sur votre machine.** Elle est lue dans l'environnement du processus, envoyée
   uniquement à l'API Zendou, et n'apparaît jamais dans les journaux, les erreurs ou les réponses
   d'outils.
-- **La lecture est facultative.** Elle se décide clé par clé, décochée par défaut. Une clé qui
+- **Injection d'instructions.** Un assistant lit des contenus que vous ne maîtrisez pas (emails,
+  pages web, fichiers) et un texte malveillant peut tenter de lui faire envoyer un email ou
+  ajouter un domaine. Ne cochez « Envoi » que si vous validez chaque envoi, vérifiez le
+  destinataire et le contenu avant d'accepter l'appel de l'outil, et préférez une clé en lecture
+  seule tant que vous n'avez pas besoin d'envoyer. Les instructions du serveur demandent déjà à
+  l'assistant de confirmer avant d'envoyer, mais seule la permission de la clé est une garantie.
+- **La lecture est facultative.** Elle se décide clé par clé : décochée par défaut pour une clé
+  API classique, cochée par défaut depuis la page « Assistants IA (MCP) ». Une clé qui
   fuit avec la lecture expose les destinataires et les sujets de vos emails : n'activez la
   lecture que si vous en avez besoin, et préférez une clé dédiée à l'assistant.
 - **Portée par domaine.** Une clé limitée à certains domaines ne peut envoyer, ni lire, que
