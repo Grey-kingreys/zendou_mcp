@@ -102,6 +102,42 @@ export function formatDomain(d: Obj): string {
   return lines.join('\n');
 }
 
+const REASON_LABELS: Record<string, string> = {
+  TOPUP: 'achat de crédits',
+  TOPUP_REFUND: "remboursement d'un achat",
+  WELCOME_BONUS: 'crédits de bienvenue',
+  ADMIN_GRANT: "ajout par l'équipe Zendou",
+  SEND: 'envoi',
+  SEND_REFUND: 'remboursement (envoi échoué)',
+};
+
+export function formatCreditHistory(r: Obj): string {
+  const items = Array.isArray(r.items) ? (r.items as Obj[]) : [];
+  const head = `${str(r.total)} mouvement(s) au total, page ${str(r.page)} sur ${str(r.totalPages)} (${str(r.limit)} par page).`;
+  if (items.length === 0) return `${head}\nAucun mouvement de crédits.`;
+  const lines = items.map((e) => {
+    const n = Number(e.delta);
+    const delta = Number.isFinite(n) ? (n > 0 ? `+${n}` : String(n)) : str(e.delta);
+    const reason = REASON_LABELS[String(e.reason)] ?? str(e.reason);
+    const ref = e.reference ? ` | référence ${str(e.reference)}` : '';
+    return `- ${str(e.createdAt)} | ${delta} crédit(s) | ${reason}${ref}`;
+  });
+  return `${head}\n${lines.join('\n')}`;
+}
+
+export function formatDomainCheck(r: Obj): string {
+  const verified = r.status === 'VERIFIED';
+  return [
+    `Vérification lancée pour le domaine (id ${str(r.id)}).`,
+    `Statut : ${str(r.status)}`,
+    `Vérifié le : ${str(r.verifiedAt)}`,
+    `Statut MAIL FROM : ${str(r.mailFromStatus)}`,
+    verified
+      ? 'Le domaine est vérifié : il peut servir à envoyer des emails.'
+      : "Le domaine n'est pas encore vérifié : les enregistrements DNS peuvent mettre du temps à se propager. Utilisez get_domain pour revoir les enregistrements à créer, puis relancez verify_domain plus tard.",
+  ].join('\n');
+}
+
 const READ_HELP =
   'Pour utiliser cet outil, créez une nouvelle clé API dans le tableau de bord Zendou (menu Clés API) en cochant « Autoriser la lecture », ' +
   'puis mettez-la dans ZENDOU_API_KEY. La lecture se choisit à la création de la clé et ne peut pas être ajoutée ensuite.';

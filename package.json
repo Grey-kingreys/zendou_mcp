@@ -1,6 +1,6 @@
 {
   "name": "@zendou/mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Serveur MCP Zendou : envoyer des emails et consulter votre compte depuis votre assistant IA.",
   "type": "module",
   "license": "MIT",
