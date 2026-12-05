@@ -115,6 +115,24 @@ l'interpolation `${env:NOM}` :
 }
 ```
 
+### Formulaire graphique (Claude Code dans VS Code, autres clients)
+
+Si votre client propose un formulaire « Add MCP server » :
+
+| Champ | Valeur |
+|---|---|
+| Name | `zendou` |
+| Transport | Local command (stdio) |
+| Command | `npx` |
+| Arguments (un par ligne) | `-y` puis `@zendou/mcp` |
+| Environment variables (une par ligne, sans guillemets) | `ZENDOU_API_KEY=zd_live_VOTRE_CLE` |
+| Scope | Local ou User |
+
+Évitez le scope « Project » : il écrit un fichier `.mcp.json` dans le projet, avec votre clé
+en clair, qui risque d'être committé. Après l'ajout, ouvrez une nouvelle conversation pour que
+les outils soient chargés. Sous Windows, si `npx` ne démarre pas, mettez `cmd` en commande et
+`/c`, `npx`, `-y`, `@zendou/mcp` en arguments.
+
 ## Outils
 
 | Outil | Rôle | Clé requise |
