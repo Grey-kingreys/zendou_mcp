@@ -177,7 +177,8 @@ peut ni créer ni supprimer une clé ou un identifiant SMTP, ni recharger des cr
   destinataire et le contenu avant d'accepter l'appel de l'outil, et préférez une clé en lecture
   seule tant que vous n'avez pas besoin d'envoyer. Les instructions du serveur demandent déjà à
   l'assistant de confirmer avant d'envoyer, mais seule la permission de la clé est une garantie.
-- **La lecture est facultative.** Elle se décide clé par clé, décochée par défaut. Une clé qui
+- **La lecture est facultative.** Elle se décide clé par clé : décochée par défaut pour une clé
+  API classique, cochée par défaut depuis la page « Assistants IA (MCP) ». Une clé qui
   fuit avec la lecture expose les destinataires et les sujets de vos emails : n'activez la
   lecture que si vous en avez besoin, et préférez une clé dédiée à l'assistant.
 - **Portée par domaine.** Une clé limitée à certains domaines ne peut envoyer, ni lire, que

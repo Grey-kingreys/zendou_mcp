@@ -659,6 +659,7 @@ test('send_email : la description cite la permission Envoi et exige la confirmat
   assert.match(t!.description ?? '', /« Envoi »/);
   assert.match(t!.description ?? '', /confirmer par l'utilisateur/);
   assert.match(t!.description ?? '', /contenu lu/);
+  assert.match(t!.description ?? '', /SEND_NOT_ALLOWED/);
 });
 
 test('le serveur expose ses instructions à l’initialisation', async () => {
