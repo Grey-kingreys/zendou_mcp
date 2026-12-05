@@ -641,3 +641,31 @@ test('annotations des nouveaux outils', async () => {
     [false, false, true],
   );
 });
+
+test('send_email : 403 SEND_NOT_ALLOWED transmis avec message et code', async () => {
+  const msg = "Cette clé API n'a pas l'autorisation d'envoyer : créez une clé avec l'envoi autorisé.";
+  const f = mockFetch(() => json(403, errBody(403, msg, { code: 'SEND_NOT_ALLOWED' })));
+  const c = await connect({ fetchImpl: f.impl });
+  const r = await call(c, 'send_email', { from: 'a@b.com', to: 'c@d.com', subject: 's', text: 't' });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /HTTP 403/);
+  assert.match(r.text, /SEND_NOT_ALLOWED/);
+  assert.ok(r.text.includes(msg));
+});
+
+test('send_email : la description cite la permission Envoi et exige la confirmation', async () => {
+  const c = await connect({ fetchImpl: mockFetch(() => json(200, {})).impl });
+  const t = (await c.listTools()).tools.find((x) => x.name === 'send_email');
+  assert.match(t!.description ?? '', /« Envoi »/);
+  assert.match(t!.description ?? '', /confirmer par l'utilisateur/);
+  assert.match(t!.description ?? '', /contenu lu/);
+});
+
+test('le serveur expose ses instructions à l’initialisation', async () => {
+  const c = await connect({ fetchImpl: mockFetch(() => json(200, {})).impl });
+  const ins = c.getInstructions() ?? '';
+  for (const k of ['add_domain', 'verify_domain', 'confirmation', 'get_balance', 'Assistants IA (MCP)', 'https://zendou.app/docs/mcp']) {
+    assert.ok(ins.includes(k), `instructions sans « ${k} »`);
+  }
+  assert.ok(ins.split('\n').length <= 15);
+});

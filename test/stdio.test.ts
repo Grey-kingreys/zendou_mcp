@@ -105,6 +105,7 @@ test('binaire compilé sans clé : démarre, liste les 9 outils, chaque outil ex
   try {
     await client.connect(transport);
     assert.equal((await client.listTools()).tools.length, 9);
+    assert.match(client.getInstructions() ?? '', /verify_domain/);
     const r = (await client.callTool({ name: 'get_balance', arguments: {} })) as { content: { text: string }[]; isError?: boolean };
     assert.equal(r.isError, true);
     assert.match(r.content[0]!.text, /ZENDOU_API_KEY/);

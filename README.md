@@ -30,15 +30,21 @@ des messages. Ses journaux sont écrits sur la sortie d'erreur.
 
 ## Créer une clé API
 
-1. Connectez-vous au tableau de bord Zendou, menu **Clés API**.
-2. Créez une clé. Pour que l'assistant puisse lire le journal des envois et les domaines,
-   cochez **Autoriser la lecture**. Sans cette case, la clé ne permet que d'envoyer des emails
-   et de lire le solde. Pour qu'il puisse aussi ajouter et vérifier des domaines, cochez
-   **Gestion des domaines** (clé valable pour tous les domaines uniquement).
-3. Copiez la clé : elle n'est affichée qu'une fois.
+1. Connectez-vous au tableau de bord Zendou et ouvrez la page **Assistants IA (MCP)**.
+2. Créez une clé dédiée à l'assistant : la page affiche la clé (une seule fois) et la
+   **configuration prête à copier** pour votre client (Claude Desktop, Claude Code, Cursor,
+   formulaire graphique), clé incluse. Les sections ci-dessous décrivent ces mêmes formats.
+3. Les permissions se choisissent à la création et ne peuvent pas être ajoutées ensuite : si
+   une case manque, créez une nouvelle clé.
 
-La permission de lecture se choisit à la création et ne peut pas être ajoutée ensuite : si
-vous avez oublié la case, créez une nouvelle clé.
+Permissions recommandées :
+
+- **Lecture** : pour commencer. L'assistant peut lire le solde, le journal des envois, les
+  domaines et l'historique des crédits.
+- **Envoi** : seulement si vous validez chaque envoi avant qu'il parte. Décochée, la clé reçoit
+  une erreur 403 (`SEND_NOT_ALLOWED`) sur `send_email`.
+- **Gestion des domaines** : si vous voulez que l'assistant ajoute et vérifie des domaines
+  (clé valable pour tous les domaines uniquement).
 
 ## Configuration des clients
 
@@ -137,7 +143,7 @@ les outils soient chargés. Sous Windows, si `npx` ne démarre pas, mettez `cmd`
 
 | Outil | Rôle | Clé requise |
 |---|---|---|
-| `send_email` | Envoie un email (`from`, `to`, `subject`, `html`/`text`, `replyTo`, `headers`) | toute clé active |
+| `send_email` | Envoie un email (`from`, `to`, `subject`, `html`/`text`, `replyTo`, `headers`) | clé avec « Envoi » |
 | `get_balance` | Solde de crédits | toute clé active |
 | `list_emails` | Journal des envois, avec filtres (`status`, `channel`, `from`, `to`, `q`) et pagination | clé avec lecture |
 | `get_email` | Détail et état de livraison d'un email | clé avec lecture |
@@ -147,9 +153,11 @@ les outils soient chargés. Sous Windows, si `npx` ne démarre pas, mettez `cmd`
 | `add_domain` | Ajoute un domaine (`name`) et renvoie les enregistrements DNS à copier ; 10 ajouts par heure ; préférez un sous-domaine dédié (ex. `mail.exemple.com`) | clé avec « Gestion des domaines » |
 | `verify_domain` | Lance la vérification d'un domaine (`id`) et renvoie son statut | clé avec « Gestion des domaines » |
 
-La permission « Gestion des domaines » se coche à la création de la clé, comme la lecture ; elle est
-décochée par défaut, ne peut pas être ajoutée ensuite et est réservée aux clés valables pour tous
-les domaines. Une clé sans elle reçoit une erreur 403 sur `add_domain` et `verify_domain`.
+Les permissions « Envoi », « Lecture » et « Gestion des domaines » se choisissent à la création
+de la clé et ne peuvent pas être ajoutées ensuite ; « Gestion des domaines » est réservée aux clés
+valables pour tous les domaines. Une clé sans la permission requise reçoit une erreur 403 (code
+`SEND_NOT_ALLOWED` pour `send_email`). Le serveur transmet aussi à l'assistant des
+instructions d'usage (confirmation avant tout envoi, parcours d'ajout d'un domaine).
 
 Règles de `send_email` : un seul destinataire ; `Nom <adresse>` accepté (nom de 128 caractères
 au plus) ; domaine expéditeur vérifié ; `html` ou `text` requis ; `headers` limités à 20, parmi
@@ -163,6 +171,12 @@ peut ni créer ni supprimer une clé ou un identifiant SMTP, ni recharger des cr
 - **La clé reste sur votre machine.** Elle est lue dans l'environnement du processus, envoyée
   uniquement à l'API Zendou, et n'apparaît jamais dans les journaux, les erreurs ou les réponses
   d'outils.
+- **Injection d'instructions.** Un assistant lit des contenus que vous ne maîtrisez pas (emails,
+  pages web, fichiers) et un texte malveillant peut tenter de lui faire envoyer un email ou
+  ajouter un domaine. Ne cochez « Envoi » que si vous validez chaque envoi, vérifiez le
+  destinataire et le contenu avant d'accepter l'appel de l'outil, et préférez une clé en lecture
+  seule tant que vous n'avez pas besoin d'envoyer. Les instructions du serveur demandent déjà à
+  l'assistant de confirmer avant d'envoyer, mais seule la permission de la clé est une garantie.
 - **La lecture est facultative.** Elle se décide clé par clé, décochée par défaut. Une clé qui
   fuit avec la lecture expose les destinataires et les sujets de vos emails : n'activez la
   lecture que si vous en avez besoin, et préférez une clé dédiée à l'assistant.
