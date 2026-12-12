@@ -9,6 +9,54 @@ Le serveur tourne **sur votre machine**, avec votre clé API Zendou. Il ne fait 
 demandes de l'assistant en appels à l'API publique de Zendou : toutes les règles restent
 appliquées par le backend.
 
+## Serveur en ligne
+
+Zendou sert aussi un serveur MCP distant, à `https://api.zendou.app/mcp` (transport Streamable
+HTTP, sans état), avec les mêmes 9 outils et les mêmes instructions que ce paquet. Rien à
+installer. Deux façons de s'authentifier :
+
+- **OAuth** (aucune clé à copier) : le client découvre le serveur d'autorisation, s'enregistre,
+  puis ouvre le navigateur sur la page Zendou `/dashboard/autoriser-connexion` (connexion
+  requise, compte confirmé). Vous y voyez le nom de l'application, l'hôte de retour, un
+  avertissement si l'application n'est pas vérifiée, et vous cochez Lecture, Gestion des
+  domaines ou Envoi (jamais pré-coché). Autoriser crée une clé API à usage MCP nommée « nom de
+  l'application (connexion OAuth) », visible et révocable dans « Assistants IA (MCP) » : la
+  révoquer coupe la connexion. Chaque nouvelle autorisation crée une nouvelle clé.
+- **Clé API dans l'en-tête** `Authorization: Bearer zd_live_...`, pour les clients qui acceptent
+  des en-têtes.
+
+**claude.ai (web) et Claude Desktop** : Paramètres, Connecteurs, « Ajouter un connecteur
+personnalisé », nom `Zendou`, URL `https://api.zendou.app/mcp`, puis « Connecter » (OAuth). Pas
+de clé à coller.
+
+**Claude Code**, avec OAuth (puis, dans une session, `/mcp`, `zendou`, Authenticate) :
+
+```bash
+claude mcp add --transport http zendou https://api.zendou.app/mcp
+```
+
+**Claude Code**, avec une clé :
+
+```bash
+claude mcp add --transport http zendou https://api.zendou.app/mcp --header "Authorization: Bearer zd_live_VOTRE_CLE"
+```
+
+**Cursor**, avec une clé :
+
+```json
+{
+  "mcpServers": {
+    "zendou": {
+      "url": "https://api.zendou.app/mcp",
+      "headers": { "Authorization": "Bearer zd_live_VOTRE_CLE" }
+    }
+  }
+}
+```
+
+Le paquet local décrit ci-dessous reste utile pour les clients stdio, ou pour ne rien faire
+transiter par un connecteur.
+
 ## Installation
 
 Aucune installation n'est nécessaire : le client MCP lance le serveur avec `npx`.
