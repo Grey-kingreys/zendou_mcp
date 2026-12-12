@@ -211,6 +211,25 @@ Règles de `send_email` : un seul destinataire ; `Nom <adresse>` accepté (nom d
 au plus) ; domaine expéditeur vérifié ; `html` ou `text` requis ; `headers` limités à 20, parmi
 `List-Unsubscribe`, `List-Unsubscribe-Post` et `X-*` (hors `X-SES-*`), en ASCII imprimable.
 
+Format des enregistrements DNS (`add_domain`, `get_domain`) : un enregistrement par bloc, numérotés
+en continu (DKIM d'abord, puis MX, SPF et DMARC). Chaque bloc donne le nom relatif à la zone DNS
+supposée (calculée avec la liste publique des suffixes) et le nom complet en texte, puis la valeur
+dans son propre bloc de code, facile à copier. Le rôle et la note, quand ils existent, figurent
+sous les blocs. Pas de tableau. Exemple :
+
+````text
+Enregistrement 4 : MX, priorité 10
+Nom (nom complet : bounce.demo.kingreys.fr) :
+```
+bounce.demo
+```
+Valeur :
+```
+feedback-smtp.eu-west-1.amazonses.com
+```
+Rôle : MX
+````
+
 Aucun outil ne supprime de domaine : la suppression reste dans le tableau de bord. Le serveur ne
 peut ni créer ni supprimer une clé ou un identifiant SMTP, ni recharger des crédits.
 
