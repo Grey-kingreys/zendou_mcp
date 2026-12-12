@@ -9,6 +9,54 @@ Le serveur tourne **sur votre machine**, avec votre clé API Zendou. Il ne fait 
 demandes de l'assistant en appels à l'API publique de Zendou : toutes les règles restent
 appliquées par le backend.
 
+## Serveur en ligne
+
+Zendou sert aussi un serveur MCP distant, à `https://api.zendou.app/mcp` (transport Streamable
+HTTP, sans état), avec les mêmes 9 outils et les mêmes instructions que ce paquet. Rien à
+installer. Deux façons de s'authentifier :
+
+- **OAuth** (aucune clé à copier) : le client découvre le serveur d'autorisation, s'enregistre,
+  puis ouvre le navigateur sur la page Zendou `/dashboard/autoriser-connexion` (connexion
+  requise, compte confirmé). Vous y voyez le nom de l'application, l'hôte de retour, un
+  avertissement si l'application n'est pas vérifiée, et vous cochez Lecture, Gestion des
+  domaines ou Envoi (jamais pré-coché). Autoriser crée une clé API à usage MCP nommée « nom de
+  l'application (connexion OAuth) », visible et révocable dans « Assistants IA (MCP) » : la
+  révoquer coupe la connexion. Chaque nouvelle autorisation crée une nouvelle clé.
+- **Clé API dans l'en-tête** `Authorization: Bearer zd_live_...`, pour les clients qui acceptent
+  des en-têtes.
+
+**claude.ai (web) et Claude Desktop** : Paramètres, Connecteurs, « Ajouter un connecteur
+personnalisé », nom `Zendou`, URL `https://api.zendou.app/mcp`, puis « Connecter » (OAuth). Pas
+de clé à coller.
+
+**Claude Code**, avec OAuth (puis, dans une session, `/mcp`, `zendou`, Authenticate) :
+
+```bash
+claude mcp add --transport http zendou https://api.zendou.app/mcp
+```
+
+**Claude Code**, avec une clé :
+
+```bash
+claude mcp add --transport http zendou https://api.zendou.app/mcp --header "Authorization: Bearer zd_live_VOTRE_CLE"
+```
+
+**Cursor**, avec une clé :
+
+```json
+{
+  "mcpServers": {
+    "zendou": {
+      "url": "https://api.zendou.app/mcp",
+      "headers": { "Authorization": "Bearer zd_live_VOTRE_CLE" }
+    }
+  }
+}
+```
+
+Le paquet local décrit ci-dessous reste utile pour les clients stdio, ou pour ne rien faire
+transiter par un connecteur.
+
 ## Installation
 
 Aucune installation n'est nécessaire : le client MCP lance le serveur avec `npx`.
@@ -162,6 +210,25 @@ instructions d'usage (confirmation avant tout envoi, parcours d'ajout d'un domai
 Règles de `send_email` : un seul destinataire ; `Nom <adresse>` accepté (nom de 128 caractères
 au plus) ; domaine expéditeur vérifié ; `html` ou `text` requis ; `headers` limités à 20, parmi
 `List-Unsubscribe`, `List-Unsubscribe-Post` et `X-*` (hors `X-SES-*`), en ASCII imprimable.
+
+Format des enregistrements DNS (`add_domain`, `get_domain`) : un enregistrement par bloc, numérotés
+en continu (DKIM d'abord, puis MX, SPF et DMARC). Chaque bloc donne le nom relatif à la zone DNS
+supposée (calculée avec la liste publique des suffixes) et le nom complet en texte, puis la valeur
+dans son propre bloc de code, facile à copier. Le rôle et la note, quand ils existent, figurent
+sous les blocs. Pas de tableau. Exemple :
+
+````text
+Enregistrement 4 : MX, priorité 10
+Nom (nom complet : bounce.demo.kingreys.fr) :
+```
+bounce.demo
+```
+Valeur :
+```
+feedback-smtp.eu-west-1.amazonses.com
+```
+Rôle : MX
+````
 
 Aucun outil ne supprime de domaine : la suppression reste dans le tableau de bord. Le serveur ne
 peut ni créer ni supprimer une clé ou un identifiant SMTP, ni recharger des crédits.
